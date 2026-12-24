@@ -21,10 +21,11 @@ rustup toolchain install 1.98.1 --component clippy,rustfmt
 winget install --id Microsoft.VisualStudio.BuildTools -e --override "--passive --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
 
-Rust needs the MSVC linker from the C++ Build Tools; without them every crate fails to link. If winget says
-Build Tools 2022 is already installed and its installer stops with exit code 1, that copy has no C++ tools and
-cannot be upgraded in place: install the newer package above instead. `x86_64-pc-windows-msvc` is the host
-target, so it is already there.
+Rust needs the MSVC linker from the C++ Build Tools; without it nothing builds (`linker link.exe not found`). If
+winget lists Build Tools 2022 as installed but its installer exits with code 1, check what is really there:
+`& "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`.
+If that prints nothing, install the newer package above instead. `x86_64-pc-windows-msvc` is the host target, so
+it is already there.
 
 Clone with LF line endings. Git for Windows checks out CRLF by default (`core.autocrlf=true`), and then
 `ruff format --check` fails on every Python file:
@@ -49,7 +50,7 @@ py -3.12 -m venv .venv
 | `make ci-style` | `.\.tools\venv\Scripts\ruff.exe check .`, `.\.tools\venv\Scripts\ruff.exe format --check .`, `cargo +1.98.1 fmt --manifest-path clients/Cargo.toml --all -- --check` |
 | `make test-windows` | `cargo +1.98.1 test --locked --manifest-path clients/Cargo.toml -p freefall-windows` |
 | `make check-windows` | `$env:RUSTFLAGS = "-D warnings"; cargo +1.98.1 check --locked --manifest-path clients/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc; $env:RUSTFLAGS = $null` |
-| `make ci-rust` | `cargo +1.98.1 clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets -- -D warnings`, then `$env:FREEFALL_PYTHON = (Resolve-Path .venv\Scripts\python.exe).Path; cargo +1.98.1 test --locked --manifest-path clients/Cargo.toml` |
+| `make ci-rust` | `cargo +1.98.1 clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets -- -D warnings` (on a Windows host this is also the Windows-target clippy), then `$env:FREEFALL_PYTHON = (Resolve-Path .venv\Scripts\python.exe).Path; cargo +1.98.1 test --locked --manifest-path clients/Cargo.toml`, then `cargo +1.98.1 test --locked --release --manifest-path clients/Cargo.toml -p freefall-gate --test backtracking` |
 
 `ruff` is not in `.[dev]`; it comes from `scripts/ci/requirements-tools.txt`, which `scripts/ci/tools.sh` installs on
 macOS and Linux. Setting `FREEFALL_PYTHON` lets the client tests run against the real brain; without it those tests
