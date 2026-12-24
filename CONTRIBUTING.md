@@ -12,6 +12,27 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 
 ### Windows development
 
+What to install, once:
+
+```powershell
+winget install --id Python.Python.3.12 -e
+winget install --id Rustlang.Rustup -e
+rustup toolchain install 1.98.1 --component clippy,rustfmt
+winget install --id Microsoft.VisualStudio.BuildTools -e --override "--passive --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+Rust needs the MSVC linker from the C++ Build Tools; without them every crate fails to link. If winget says
+Build Tools 2022 is already installed and its installer stops with exit code 1, that copy has no C++ tools and
+cannot be upgraded in place: install the newer package above instead. `x86_64-pc-windows-msvc` is the host
+target, so it is already there.
+
+Clone with LF line endings. Git for Windows checks out CRLF by default (`core.autocrlf=true`), and then
+`ruff format --check` fails on every Python file:
+
+```powershell
+git clone -c core.autocrlf=false https://github.com/walidboulanouar/freefall
+```
+
 From the checkout in PowerShell:
 
 ```powershell
@@ -19,6 +40,24 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 .\.venv\Scripts\python.exe -m pytest
 ```
+
+`make` is not on Windows. These run the same checks as the CI targets:
+
+| Target | PowerShell |
+| --- | --- |
+| lint tools (`make tools`, Python part) | `py -3.12 -m venv .tools\venv`, then `.\.tools\venv\Scripts\python.exe -m pip install --require-hashes -r scripts\ci\requirements-tools.txt` |
+| `make ci-style` | `.\.tools\venv\Scripts\ruff.exe check .`, `.\.tools\venv\Scripts\ruff.exe format --check .`, `cargo +1.98.1 fmt --manifest-path clients/Cargo.toml --all -- --check` |
+| `make test-windows` | `cargo +1.98.1 test --locked --manifest-path clients/Cargo.toml -p freefall-windows` |
+| `make check-windows` | `$env:RUSTFLAGS = "-D warnings"; cargo +1.98.1 check --locked --manifest-path clients/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc; $env:RUSTFLAGS = $null` |
+| `make ci-rust` | `cargo +1.98.1 clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets -- -D warnings`, then `$env:FREEFALL_PYTHON = (Resolve-Path .venv\Scripts\python.exe).Path; cargo +1.98.1 test --locked --manifest-path clients/Cargo.toml` |
+
+`ruff` is not in `.[dev]`; it comes from `scripts/ci/requirements-tools.txt`, which `scripts/ci/tools.sh` installs on
+macOS and Linux. Setting `FREEFALL_PYTHON` lets the client tests run against the real brain; without it those tests
+skip.
+
+To try the client against a brain you start yourself, add `--only-named-hosted`, as the client's own launch does:
+`.\.venv\Scripts\freefall.exe serve --only-named-hosted --provider <vendor:model>`. Without it the brain keeps its
+default hosted speech-to-text and safety check, and the client's consent line names them.
 
 Keep Win32 calls behind platform checks. Test event encoding with a fake dispatcher, use synthetic frames, and bind local test servers to loopback only. The Swift app builds on macOS only.
 
