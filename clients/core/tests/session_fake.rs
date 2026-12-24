@@ -235,6 +235,38 @@ fn full_screen_dry_run_plans_and_posts_nothing() {
 }
 
 #[test]
+fn a_dry_run_prints_its_plan_without_the_typed_text() {
+    // #3032: the terminal line names the plan; what would be typed shows only as its length.
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let r = command(
+        &mut brain,
+        &mut c,
+        json!([
+            {"cmd_id": "c1", "line": "type \"hunter2 secret\"", "frame_seq": 1, "mode": "dry-run"},
+            {"cmd_id": "c2", "line": "press control+s", "frame_seq": 1, "mode": "dry-run"},
+        ]),
+    );
+    let lines: Vec<String> = r
+        .iter()
+        .map(|v| {
+            freefall_client_core::runner::result_line(&serde_json::from_value::<CommandResult>(v.clone()).unwrap())
+        })
+        .collect();
+    assert_eq!(lines[0], "c1 ok=true dry-run: unicode 14 chars");
+    assert!(lines[1].starts_with("c2 ok=true dry-run: key_down "), "{lines:?}");
+    for line in &lines {
+        assert!(
+            !line.contains("hunter2") && !line.contains("secret"),
+            "typed text leaked: {line}"
+        );
+    }
+    assert!(h.posted.borrow().is_empty(), "dry-run never posts");
+}
+
+#[test]
 fn confirmations_are_denied_and_queries_never_read_other_apps() {
     let (mut c, mut brain, h) = session(Mode::DryRun, false);
     assert_eq!(c.cfg.confirm, ConfirmPolicy::Deny);

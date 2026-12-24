@@ -22,7 +22,7 @@ use crate::disclosure;
 use crate::fakes;
 use crate::owner;
 use crate::privacy::{CaptureScope, TargetBinding, private_display};
-use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode};
+use crate::protocol::{BrainEvent, CommandResult, DEFAULT_BRAIN_URL, Mode};
 use crate::session::{ANOTHER_FREEFALL, Client, ClientConfig, UserMonitor};
 use crate::transport::{Transport, WsTransport};
 
@@ -286,12 +286,7 @@ pub fn run_with_output(
     // for error paths; this one reports what was released).
     let released = c.release_input();
     for r in &c.results {
-        output(format!(
-            "{} ok={} {}",
-            r.cmd_id,
-            r.ok,
-            r.error.as_deref().unwrap_or_default()
-        ));
+        output(result_line(r));
     }
     for s in &c.said {
         output(format!("say: {s}"));
@@ -312,6 +307,23 @@ pub fn run_with_output(
         output(line);
     }
     outcome
+}
+
+/// One command result for the terminal. A dry run also names what it
+/// planned, so the run shows what Freefall would have done (#3032). The
+/// planned events never hold typed text: a `type` line plans as
+/// `unicode N chars` (`PlannedEvent`'s Display), so only its length shows.
+pub fn result_line(r: &CommandResult) -> String {
+    let planned = r
+        .observed
+        .as_ref()
+        .filter(|o| o["via"] == "dry-run")
+        .and_then(|o| o["planned"].as_array())
+        .map(|events| events.iter().filter_map(|e| e.as_str()).collect::<Vec<_>>().join(", "));
+    match (r.error.as_deref(), planned) {
+        (None, Some(planned)) if !planned.is_empty() => format!("{} ok={} dry-run: {planned}", r.cmd_id, r.ok),
+        (error, _) => format!("{} ok={} {}", r.cmd_id, r.ok, error.unwrap_or_default()),
+    }
 }
 
 /// Session log lines for the terminal, each with `prefix`. A run whose
@@ -404,6 +416,50 @@ mod tests {
             ]
         );
         assert!(log_lines("capture", Vec::new()).is_empty());
+    }
+
+    fn result(observed: Option<serde_json::Value>, error: Option<&str>) -> CommandResult {
+        CommandResult {
+            cmd_id: "c_1".into(),
+            ok: error.is_none(),
+            at: 0.0,
+            error: error.map(String::from),
+            observed,
+        }
+    }
+
+    #[test]
+    fn a_dry_run_result_names_what_it_planned() {
+        // #3032: a dry run printed only "c_1 ok=true", so nobody could see the plan.
+        let click = serde_json::json!({
+            "via": "dry-run",
+            "planned": ["mouse_move 640.5 360.5", "mouse_down left", "mouse_up left"],
+        });
+        assert_eq!(
+            result_line(&result(Some(click), None)),
+            "c_1 ok=true dry-run: mouse_move 640.5 360.5, mouse_down left, mouse_up left"
+        );
+        let typed = serde_json::json!({"via": "dry-run", "planned": ["unicode 11 chars"]});
+        assert_eq!(
+            result_line(&result(Some(typed), None)),
+            "c_1 ok=true dry-run: unicode 11 chars"
+        );
+    }
+
+    #[test]
+    fn other_results_print_as_before() {
+        assert_eq!(result_line(&result(None, None)), "c_1 ok=true ");
+        assert_eq!(
+            result_line(&result(None, Some("no_frame_mapping"))),
+            "c_1 ok=false no_frame_mapping"
+        );
+        // Acting modes and no-op lines keep their old line: only a dry run's plan is added.
+        let posted = serde_json::json!({"via": "sendinput", "planned": ["mouse_down left"]});
+        assert_eq!(result_line(&result(Some(posted), None)), "c_1 ok=true ");
+        let noop = serde_json::json!({"via": "noop"});
+        assert_eq!(result_line(&result(Some(noop), None)), "c_1 ok=true ");
+        let empty = serde_json::json!({"via": "dry-run", "planned": []});
+        assert_eq!(result_line(&result(Some(empty), None)), "c_1 ok=true ");
     }
 
     #[test]
