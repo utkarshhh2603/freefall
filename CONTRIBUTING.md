@@ -17,8 +17,14 @@ What to install, once:
 ```powershell
 winget install --id Python.Python.3.12 -e
 winget install --id Rustlang.Rustup -e
-rustup toolchain install 1.98.1 --component clippy,rustfmt
 winget install --id Microsoft.VisualStudio.BuildTools -e --override "--passive --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+The Build Tools install asks for administrator rights and takes several minutes. Then open a new PowerShell window,
+so `rustup` is on PATH, and install the pinned toolchain:
+
+```powershell
+rustup toolchain install 1.98.1 --component clippy,rustfmt
 ```
 
 Rust needs the MSVC linker from the C++ Build Tools; without it nothing builds (`linker link.exe not found`). If
@@ -58,7 +64,7 @@ skip.
 
 To try the client against a brain you start yourself, add `--only-named-hosted`, as the client's own launch does:
 `.\.venv\Scripts\freefall.exe serve --only-named-hosted --provider <vendor:model>`. Without it the brain keeps its
-default hosted speech-to-text and safety check, and the client's consent line names them.
+hosted defaults, such as OpenAI speech-to-text, and the client's consent line names them.
 
 Keep Win32 calls behind platform checks. Test event encoding with a fake dispatcher, use synthetic frames, and bind local test servers to loopback only. The Swift app builds on macOS only.
 
